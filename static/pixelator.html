@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RedactImage — Pixelator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    /* ── Design tokens (Vuetify 3 dark) ───────────────────────────────────── */
+    :root {
+      --bg:             #121212;
+      --surface:        #1E1E1E;
+      --surface-alt:    #272727;
+      --primary:        rgb(170, 187, 17);
+      --primary-dark:   rgb(140, 157,  0);
+      --on-surface:     rgba(255, 255, 255, 0.87);
+      --on-surface-med: rgba(255, 255, 255, 0.60);
+      --on-surface-dis: rgba(255, 255, 255, 0.38);
+      --divider:        rgba(255, 255, 255, 0.08);
+      --success:        #4CAF50;
+      --error:          #F44336;
+      --warning:        #FFC107;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--on-surface);
+      font-family: Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-size: 14px;
+      overflow: hidden;
+    }
+
+    /* ── Layout ─────────────────────────────────────────────────────────── */
+    #app {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+    }
+
+    /* ── Toolbar ────────────────────────────────────────────────────────── */
+    #toolbar {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      padding: 0 16px;
+      min-height: 48px;
+      background: var(--surface-alt);
+      border-bottom: 1px solid var(--divider);
+      flex-shrink: 0;
+    }
+
+    .divider-v {
+      width: 1px;
+      height: 24px;
+      background: var(--divider);
+      flex-shrink: 0;
+    }
+
+    /* Slider group */
+    .ctrl-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--on-surface-med);
+      font-size: .8rem;
+      letter-spacing: .03em;
+      white-space: nowrap;
+    }
+
+    input[type=range] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 110px;
+      height: 4px;
+      background: rgba(255, 255, 255, 0.18);
+      border-radius: 2px;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 14px; height: 14px;
+      border-radius: 50%;
+      background: var(--primary);
+      cursor: pointer;
+    }
+    input[type=range]::-moz-range-thumb {
+      width: 14px; height: 14px;
+      border: none;
+      border-radius: 50%;
+      background: var(--primary);
+      cursor: pointer;
+    }
+
+    #pixel-val {
+      min-width: 30px;
+      color: var(--warning);
+      font-weight: 500;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      height: 32px;
+      padding: 0 14px;
+      border-radius: 4px;
+      border: none;
+      font-family: inherit;
+      font-size: .8rem;
+      font-weight: 500;
+      letter-spacing: .05em;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: background .15s;
+      white-space: nowrap;
+      user-select: none;
+    }
+    .btn-ghost {
+      background: transparent;
+      color: var(--on-surface-med);
+      border: 1px solid var(--divider);
+    }
+    .btn-ghost:hover  { background: rgba(255, 255, 255, 0.06); }
+    .btn-ghost:active { background: rgba(255, 255, 255, 0.10); }
+
+    .btn-danger {
+      background: transparent;
+      color: var(--error);
+      border: 1px solid rgba(244, 67, 54, 0.30);
+    }
+    .btn-danger:hover  { background: rgba(244, 67, 54, 0.08); }
+    .btn-danger:active { background: rgba(244, 67, 54, 0.14); }
+
+    /* Status */
+    #status {
+      margin-left: auto;
+      font-size: .78rem;
+      color: var(--on-surface-med);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 300px;
+    }
+
+    /* ── Canvas area ────────────────────────────────────────────────────── */
+    #canvas-wrap {
+      flex: 1;
+      overflow: auto;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 20px;
+      background: var(--bg);
+    }
+
+    #main-canvas {
+      display: none;
+      cursor: crosshair;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+      /* Prevent the browser from smoothing a pixelated canvas when zoomed. */
+      image-rendering: pixelated;
+    }
+
+    /* ── Placeholder ────────────────────────────────────────────────────── */
+    #placeholder {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      width: 100%;
+      color: var(--on-surface-dis);
+    }
+    #placeholder svg {
+      width: 44px;
+      opacity: 0.25;
+    }
+    #placeholder span {
+      font-size: .875rem;
+      letter-spacing: .02em;
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <div id="toolbar">
+    <div class="ctrl-group">
+      <label for="pixel-range">Pixel size</label>
+      <input type="range" id="pixel-range" min="2" max="60" value="12">
+      <span id="pixel-val" aria-live="polite">12px</span>
+    </div>
+
+    <div class="divider-v" role="separator"></div>
+
+    <button class="btn btn-ghost"   id="undo-btn"  title="Undo last region (Ctrl+Z)">↩ Undo</button>
+    <button class="btn btn-danger"  id="clear-btn" title="Remove all redaction regions">✕ Clear all</button>
+
+    <div id="status" role="status" aria-live="polite">Load an image to begin</div>
+  </div>
+
+  <div id="canvas-wrap">
+    <div id="placeholder" aria-label="Loading image">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true">
+        <rect x="3" y="3" width="18" height="18" rx="2"/>
+        <circle cx="8.5" cy="8.5" r="1.5"/>
+        <path d="m21 15-5-5L5 21"/>
+      </svg>
+      <span>Loading image…</span>
+    </div>
+    <canvas id="main-canvas" role="img" aria-label="Image redaction canvas"></canvas>
+  </div>
+
+</div>
+
+<script>
+'use strict';
+
+// ── Constants ─────────────────────────────────────────────────────────────────
+
+/** Minimum rectangle side length (canvas px) to register a selection. */
+const MIN_SELECTION_SIZE = 4;
+
+// ── State ─────────────────────────────────────────────────────────────────────
+
+/** @type {HTMLImageElement | null} */
+let imgEl = null;
+
+/** @type {Array<{ x: number, y: number, w: number, h: number }>} */
+let selections = [];
+
+let isDrawing = false;
+let startX = 0;
+let startY = 0;
+let curW   = 0;
+let curH   = 0;
+
+// ── DOM refs ──────────────────────────────────────────────────────────────────
+
+const canvas      = /** @type {HTMLCanvasElement}  */ (document.getElementById('main-canvas'));
+const ctx2d       = canvas.getContext('2d');
+const pixelRange  = document.getElementById('pixel-range');
+const pixelValEl  = document.getElementById('pixel-val');
+const statusEl    = document.getElementById('status');
+const placeholder = document.getElementById('placeholder');
+const undoBtn     = document.getElementById('undo-btn');
+const clearBtn    = document.getElementById('clear-btn');
+
+// ── Reusable off-screen canvases (avoid per-frame allocation) ─────────────────
+const _tmpCanvas   = document.createElement('canvas');
+const _tmpCtx      = _tmpCanvas.getContext('2d');
+const _smallCanvas = document.createElement('canvas');
+const _smallCtx    = _smallCanvas.getContext('2d');
+
+// ── Utilities ─────────────────────────────────────────────────────────────────
+
+function setStatus(msg, color = 'var(--on-surface-med)') {
+  statusEl.style.color = color;
+  statusEl.textContent = msg;
+}
+
+function getURLParam(name) {
+  return new URLSearchParams(location.search).get(name);
+}
+
+// ── Image loading ─────────────────────────────────────────────────────────────
+
+/**
+ * Loads an image from `src` onto the canvas and resets redaction state.
+ * @param {string} src
+ */
+function loadImage(src) {
+  setStatus('Loading…');
+  selections = [];
+  isDrawing  = false;
+
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+
+  img.onload = () => {
+    imgEl          = img;
+    canvas.width   = img.naturalWidth;
+    canvas.height  = img.naturalHeight;
+
+    placeholder.style.display = 'none';
+    canvas.style.display      = 'block';
+
+    renderAll();
+    setStatus('Draw rectangles over sensitive areas to redact them.');
+    window.parent.postMessage({ type: 'pixelator:ready' }, location.origin);
+  };
+
+  img.onerror = () => {
+    placeholder.querySelector('span').textContent = 'Failed to load image.';
+    setStatus('Error loading image.', 'var(--error)');
+  };
+
+  img.src = src;
+}
+
+// Load from query string on first paint.
+const srcParam = getURLParam('src');
+if (srcParam) loadImage(decodeURIComponent(srcParam));
+
+// ── Rendering ─────────────────────────────────────────────────────────────────
+
+/**
+ * Redraws the canvas: original image → pixelated regions → current drag ghost.
+ */
+function renderAll() {
+  if (!imgEl) return;
+
+  ctx2d.clearRect(0, 0, canvas.width, canvas.height);
+  ctx2d.drawImage(imgEl, 0, 0);
+
+  const pSize = parseInt(pixelRange.value, 10);
+  for (const sel of selections) {
+    applyPixelation(sel.x, sel.y, sel.w, sel.h, pSize);
+  }
+
+  if (isDrawing) {
+    const rx = curW < 0 ? startX + curW : startX;
+    const ry = curH < 0 ? startY + curH : startY;
+    const rw = Math.abs(curW);
+    const rh = Math.abs(curH);
+
+    ctx2d.save();
+    ctx2d.strokeStyle = 'rgb(170, 187, 17)';
+    ctx2d.lineWidth   = 1.5;
+    ctx2d.setLineDash([6, 4]);
+    ctx2d.strokeRect(rx, ry, rw, rh);
+    ctx2d.fillStyle = 'rgba(170, 187, 17, 0.12)';
+    ctx2d.fillRect(rx, ry, rw, rh);
+    ctx2d.restore();
+  }
+}
+
+/**
+ * Pixelates a rectangular region of the main canvas in-place.
+ * Uses module-level off-screen canvases to avoid per-call GC pressure.
+ *
+ * @param {number} x
+ * @param {number} y
+ * @param {number} w
+ * @param {number} h
+ * @param {number} size  — pixel block size
+ */
+function applyPixelation(x, y, w, h, size) {
+  if (w <= 0 || h <= 0 || size <= 0) return;
+
+  // Copy the source region at full resolution.
+  _tmpCanvas.width  = w;
+  _tmpCanvas.height = h;
+  _tmpCtx.drawImage(imgEl, x, y, w, h, 0, 0, w, h);
+
+  // Shrink to "pixel grid" resolution.
+  const sw = Math.max(1, Math.round(w / size));
+  const sh = Math.max(1, Math.round(h / size));
+  _smallCanvas.width  = sw;
+  _smallCanvas.height = sh;
+  _smallCtx.imageSmoothingEnabled = false;
+  _smallCtx.drawImage(_tmpCanvas, 0, 0, w, h, 0, 0, sw, sh);
+
+  // Scale back up — nearest-neighbour gives the blocky look.
+  ctx2d.imageSmoothingEnabled = false;
+  ctx2d.drawImage(_smallCanvas, 0, 0, sw, sh, x, y, w, h);
+  ctx2d.imageSmoothingEnabled = true;
+}
+
+// ── Pixel-size slider ─────────────────────────────────────────────────────────
+
+pixelRange.addEventListener('input', () => {
+  pixelValEl.textContent = `${pixelRange.value}px`;
+  renderAll();
+});
+
+// ── Mouse / pointer input ─────────────────────────────────────────────────────
+
+/**
+ * Maps a pointer event to canvas-space coordinates, accounting for CSS scaling.
+ * @param {MouseEvent} e
+ * @returns {{ x: number, y: number }}
+ */
+function getCanvasPos(e) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: (e.clientX - rect.left)  * (canvas.width  / rect.width),
+    y: (e.clientY - rect.top)   * (canvas.height / rect.height),
+  };
+}
+
+canvas.addEventListener('mousedown', e => {
+  if (!imgEl) return;
+  const p  = getCanvasPos(e);
+  startX   = p.x;
+  startY   = p.y;
+  curW     = 0;
+  curH     = 0;
+  isDrawing = true;
+});
+
+canvas.addEventListener('mousemove', e => {
+  if (!isDrawing) return;
+  const p = getCanvasPos(e);
+  curW    = p.x - startX;
+  curH    = p.y - startY;
+  renderAll();
+});
+
+canvas.addEventListener('mouseup', () => {
+  if (!isDrawing) return;
+  isDrawing = false;
+  commitSelection();
+  renderAll();
+});
+
+canvas.addEventListener('mouseleave', () => {
+  if (!isDrawing) return;
+  isDrawing = false;
+  renderAll();
+});
+
+/** Finalises the current drag as a saved selection (if large enough). */
+function commitSelection() {
+  const w = Math.abs(curW);
+  const h = Math.abs(curH);
+  if (w > MIN_SELECTION_SIZE && h > MIN_SELECTION_SIZE) {
+    selections.push({
+      x: Math.round(Math.min(startX, startX + curW)),
+      y: Math.round(Math.min(startY, startY + curH)),
+      w: Math.round(w),
+      h: Math.round(h),
+    });
+    notifySelectionChanged();
+  }
+}
+
+function notifySelectionChanged() {
+  const n = selections.length;
+  setStatus(n ? `${n} region(s) selected.` : 'All regions cleared.');
+  window.parent.postMessage({ type: 'pixelator:selection', count: n }, location.origin);
+}
+
+// ── Touch support ─────────────────────────────────────────────────────────────
+
+/**
+ * Translates a touch event into a synthetic MouseEvent and re-dispatches it.
+ * @param {TouchEvent} e
+ * @param {string}     type — 'mousedown' | 'mousemove' | 'mouseup'
+ */
+function touchToMouse(e, type) {
+  const t = e.touches[0] || e.changedTouches[0];
+  canvas.dispatchEvent(new MouseEvent(type, {
+    clientX: t.clientX,
+    clientY: t.clientY,
+    bubbles: true,
+  }));
+  e.preventDefault();
+}
+
+canvas.addEventListener('touchstart',  e => touchToMouse(e, 'mousedown'), { passive: false });
+canvas.addEventListener('touchmove',   e => touchToMouse(e, 'mousemove'), { passive: false });
+canvas.addEventListener('touchend',    e => touchToMouse(e, 'mouseup'),   { passive: false });
+
+// ── Controls ──────────────────────────────────────────────────────────────────
+
+undoBtn.addEventListener('click', () => {
+  if (!selections.length) return;
+  selections.pop();
+  notifySelectionChanged();
+  renderAll();
+});
+
+clearBtn.addEventListener('click', () => {
+  selections = [];
+  notifySelectionChanged();
+  renderAll();
+});
+
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'z') {
+    e.preventDefault();
+    undoBtn.click();
+  }
+});
+
+// ── postMessage API ───────────────────────────────────────────────────────────
+
+window.addEventListener('message', e => {
+  // Validate origin — the parent is always the same SysReptor instance.
+  if (e.origin !== location.origin) return;
+
+  switch (e.data?.type) {
+    case 'pixelator:loadImage':
+      if (typeof e.data.src === 'string') loadImage(e.data.src);
+      break;
+
+    case 'pixelator:requestResult': {
+      if (!imgEl || !selections.length) {
+        window.parent.postMessage(
+          { type: 'pixelator:error', message: 'No redaction regions selected.' },
+          location.origin
+        );
+        return;
+      }
+      // Commit any in-progress drag before exporting.
+      if (isDrawing) {
+        isDrawing = false;
+        commitSelection();
+      }
+      renderAll();
+
+      const mime    = e.data.mime || 'image/png';
+      const quality = mime === 'image/jpeg' ? 0.95 : undefined;
+      window.parent.postMessage(
+        { type: 'pixelator:result', dataURL: canvas.toDataURL(mime, quality) },
+        location.origin
+      );
+      break;
+    }
+
+    default:
+      break;
+  }
+});
+</script>
+</body>
+</html>
